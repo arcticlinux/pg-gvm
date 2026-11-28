@@ -1,9 +1,19 @@
 ARG GVM_LIBS_VERSION=stable
+ARG PG_MAJOR=19
 
 FROM ghcr.io/greenbone/gvm-libs:${GVM_LIBS_VERSION} AS builder
 
 # This will make apt-get install without question
 ARG DEBIAN_FRONTEND=noninteractive
+ARG PG_MAJOR
+
+# PostgreSQL from apt.postgresql.org
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+    && . /etc/os-release \
+    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+      | gpg --dearmor -o /usr/share/keyrings/postgresql.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+      > /etc/apt/sources.list.d/pgdg.list
 
 # Install
 COPY . /source
@@ -11,11 +21,23 @@ WORKDIR /source
 
 RUN sh /source/.github/install-dependencies.sh \
     /source/.github/build-dependencies.list \
+    && apt-get install -y --no-install-recommends postgresql-server-dev-${PG_MAJOR} \
     && rm -rf /var/lib/apt/lists/*
-RUN cmake -DCMAKE_BUILD_TYPE=Release -B/build /source \
+RUN PATH="/usr/lib/postgresql/${PG_MAJOR}/bin:${PATH}" \
+    && cmake -DCMAKE_BUILD_TYPE=Release -B/build /source \
     && DESTDIR=/install cmake --build /build -j$(nproc) -- install
 
 FROM ghcr.io/greenbone/gvm-libs:${GVM_LIBS_VERSION}
+
+ARG DEBIAN_FRONTEND=noninteractive
+ARG PG_MAJOR
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+    && . /etc/os-release \
+    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+      | gpg --dearmor -o /usr/share/keyrings/postgresql.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+      > /etc/apt/sources.list.d/pgdg.list
 
 COPY --from=builder /install/ /
 COPY .docker/start-postgresql.sh /usr/local/bin/start-postgresql
@@ -23,6 +45,7 @@ COPY .docker/entrypoint.sh /usr/local/bin/entrypoint
 
 RUN --mount=type=bind,source=.github,target=/source/ \
     sh /source/install-dependencies.sh /source/runtime-dependencies.list \
+    && apt-get install -y --no-install-recommends postgresql-${PG_MAJOR} postgresql-client-${PG_MAJOR} \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /home/postgres

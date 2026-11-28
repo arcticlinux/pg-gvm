@@ -1,5 +1,5 @@
 ARG GVM_LIBS_VERSION=stable
-ARG PG_MAJORS="13 14 15 16 17"
+ARG PG_MAJORS="13 14 15 16 17 18 19"
 ARG DEBIAN_FRONTEND=noninteractive
 
 FROM ghcr.io/greenbone/gvm-libs:${GVM_LIBS_VERSION} AS pg_builder

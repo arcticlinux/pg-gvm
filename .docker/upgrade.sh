@@ -7,7 +7,7 @@ set -e
 
 : "${POSTGRES_DATA:=/var/lib/postgresql}"
 : "${POSTGRES_CLUSTER:=main}"
-: "${TARGET_PG_MAJOR:=17}"
+: "${TARGET_PG_MAJOR:=19}"
 : "${PGAUTO_ONESHOT:=yes}"
 : "${PGAUTO_REINDEX:=yes}"
 : "${LINK_MODE:=1}"
@@ -104,9 +104,18 @@ init_new_cluster() {
 
   rm -rf "$new_datadir"
   mkdir -p "$new_datadir"
+  # pg_upgrade needs the same checksum setting on both sides; initdb turns them on by default from 18
+  old_sums="$("$old_bindir/pg_controldata" "$old_datadir" | awk '/^Data page checksum version/{print $NF}')"
+  [ -n "$old_sums" ] || { echo "ERROR: cannot read the old cluster's checksum setting"; exit 1; }
+  sums_flag=""
+  if [ "$new" -ge 18 ] && [ "$old_sums" = "0" ]; then
+    sums_flag="--no-data-checksums"
+  elif [ "$new" -lt 18 ] && [ "$old_sums" != "0" ]; then
+    sums_flag="--data-checksums"
+  fi
   chown -R postgres:postgres "$(dirname "$new_datadir")"
 
-  run_as_postgres "\"$new_bindir/initdb\" -D \"$new_datadir\" --locale=\"$INITDB_LOCALE\" --encoding=\"$INITDB_ENCODING\""
+  run_as_postgres "\"$new_bindir/initdb\" -D \"$new_datadir\" --locale=\"$INITDB_LOCALE\" --encoding=\"$INITDB_ENCODING\" $sums_flag"
 }
 
 run_pg_upgrade() {
@@ -141,6 +150,7 @@ run_pg_upgrade() {
       echo "pg_upgrade_internal.log (tail):"
       tail -n 200 /tmp/pg_upgrade_internal.log || true
     fi
+    rm -rf "${POSTGRES_DATA:?}/${new_major:?}"   # drop the unused new cluster; the old one stays
 
     exit 1
   fi

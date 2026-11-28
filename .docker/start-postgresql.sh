@@ -32,7 +32,7 @@ detect_existing_major() {
 }
 
 detect_installed_major() {
-  for v in 17 16 15 14 13; do
+  for v in 19 18 17 16 15 14 13; do
     [ -x "/usr/lib/postgresql/$v/bin/initdb" ] && { echo "$v"; return 0; }
   done
   return 1
@@ -52,7 +52,7 @@ else
     POSTGRES_VERSION="$EXISTING"
   else
     if [ -z "${INSTALLED}" ]; then
-      echo "ERROR: no PostgreSQL initdb found (checked 13-17 under /usr/lib/postgresql/<major>/bin)" >&2
+      echo "ERROR: no PostgreSQL initdb found (checked 13-19 under /usr/lib/postgresql/<major>/bin)" >&2
       exit 1
     fi
     POSTGRES_VERSION="$INSTALLED"
@@ -73,6 +73,11 @@ chmod 2775 "${POSTGRES_SOCKET_DIR}"
 CONF_DIR="/etc/postgresql/${POSTGRES_VERSION}/${POSTGRES_CLUSTER}"
 if [ ! -d "${CONF_DIR}" ]; then
   pg_createcluster "${POSTGRES_VERSION}" "${POSTGRES_CLUSTER}" --start-conf=manual
+fi
+
+# 19 added a hosts file; pg_ctlcluster --foreground does not point it at /etc, so set it here
+if [ "${POSTGRES_VERSION}" -ge 19 ] && ! grep -q '^hosts_file' "${CONF_DIR}/postgresql.conf"; then
+  echo "hosts_file = '${CONF_DIR}/pg_hosts.conf'" >> "${CONF_DIR}/postgresql.conf"
 fi
 
 HBA="${CONF_DIR}/pg_hba.conf"
