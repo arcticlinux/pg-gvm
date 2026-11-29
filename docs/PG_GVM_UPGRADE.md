@@ -15,6 +15,7 @@ It is meant to run **once**, before the real `pg-gvm` service starts.
     - [Start pg-gvm only after the upgrade](#start-pg-gvm-only-after-the-upgrade)
 - [What happens when you run `docker compose up`](#what-happens-when-you-run-docker-compose-up)
 - [Important notes](#important-notes)
+- [Enable data checksums](#enable-data-checksums)
 
 ---
 
@@ -25,7 +26,7 @@ It is meant to run **once**, before the real `pg-gvm` service starts.
 
 * Detects the current PostgreSQL version (for example 13 or 15)
 
-* Upgrades the database **directly** to the target version (default: 17)
+* Upgrades the database **directly** to the target version (default: 19)
 
 * Creates a marker file when the upgrade finishes successfully:
 
@@ -119,7 +120,7 @@ Example:
 
 ```yaml
   pg-gvm:
-    image: <pg-gvm image for PostgreSQL 17>
+    image: <pg-gvm image for PostgreSQL 19>
     restart: on-failure
     volumes:
       - psql_data_vol:/var/lib/postgresql
@@ -147,11 +148,31 @@ This ensures:
 
 ## Important notes
 
-* The migrator upgrades **directly** from the detected version to the target version (for example 13 to 17)
+* The migrator upgrades **directly** from the detected version to the target version (for example 13 to 19)
 * All required PostgreSQL versions and extension libraries must be present in the image
 * If the upgrade fails, the container prints error logs and exits with a non-zero status
 * You can safely restart Docker Compose; the marker file prevents re-running the upgrade
 * The image uses **`tini`** to forward shutdown signals correctly and clean up child processes if the container is stopped during an upgrade
+
+---
+
+## Enable data checksums
+
+Checksums let PostgreSQL detect pages that storage has damaged. New PostgreSQL 18 and 19 databases have them on.
+An upgraded database keeps its old setting, so one that had them off still does.
+
+To enable them, take a backup, then stop the services and run `pg_checksums` while the database is down:
+
+```sh
+docker compose stop
+docker compose run --rm --no-deps --user postgres \
+  --entrypoint /usr/lib/postgresql/19/bin/pg_checksums \
+  pg-gvm --enable -D /var/lib/postgresql/19/main
+docker compose up -d
+```
+
+For PostgreSQL 18, replace both occurrences of `19` with `18`. The command rewrites the data files, which can take a
+long time on a large database. Don't start the database until it finishes.
 
 ---
 
