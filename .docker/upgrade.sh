@@ -157,13 +157,22 @@ run_pg_upgrade() {
 }
 
 maybe_reindex() {
+  new_bindir="$1"
+  new_datadir="$2"
+  new_major="$3"
+
   if [ "$PGAUTO_REINDEX" != "yes" ]; then
     return 0
   fi
-  if [ -f "$POSTGRES_DATA/analyze_new_cluster.sh" ]; then
-    cp -f "$POSTGRES_DATA/analyze_new_cluster.sh" /tmp/analyze_new_cluster.sh 2>/dev/null || true
-    run_as_postgres "sh /tmp/analyze_new_cluster.sh" || true
+  # pg_upgrade leaves stale statistics; gvmd has a query that fails on the plan they produce.
+  # Not fatal: with --link the upgrade cannot be redone once pg_upgrade has succeeded.
+  log="/tmp/pg-upgrade/pg${new_major}.log"
+  if ! { run_as_postgres "\"$new_bindir/pg_ctl\" -D \"$new_datadir\" -w -l \"$log\" -o \"-k $SOCKET_DIR -h ''\" start" \
+      && run_as_postgres "\"$new_bindir/vacuumdb\" -h $SOCKET_DIR --all --analyze-only"; }; then
+    echo "WARNING: ANALYZE failed; run 'vacuumdb --all --analyze-only' before starting gvmd."
+    run_as_postgres "tail -n 50 \"$log\"" || true
   fi
+  run_as_postgres "\"$new_bindir/pg_ctl\" -D \"$new_datadir\" -m fast stop" || true
 }
 
 finalize_debian_cluster_conf() {
@@ -218,7 +227,7 @@ do_upgrade_once() {
 
   run_pg_upgrade "$old_bindir" "$new_bindir" "$old_datadir" "$new_datadir" "$new"
 
-  maybe_reindex
+  maybe_reindex "$new_bindir" "$new_datadir" "$new"
   finalize_debian_cluster_conf "$new" "$POSTGRES_CLUSTER"
 
   if [ "$KEEP_OLD_DATADIR" = "0" ]; then
